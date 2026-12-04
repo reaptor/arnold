@@ -5646,3 +5646,44 @@ button[data-working]:not(.busy, .busy:not(.app) *) > * {
   align-items: center;
   gap: 6px;
 }
+
+/* The repository menu's worktrees: switched to by picking, removed with the trash button. */
+.repo-popup:has(.worktree-list) {
+  width: 420px;
+}
+
+.worktree-list > li .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.worktree-list > li.missing .picker-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.worktree-changes,
+.worktree-tag {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.worktree-changes {
+  color: var(--edited);
+}
+
+.picker-list button.worktree-remove {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 18px;
+  border-color: transparent;
+  padding: 0 4px;
+  visibility: hidden;
+}
+
+.picker-list > li:hover button.worktree-remove,
+.picker-list > li.active button.worktree-remove {
+  visibility: visible;
+}

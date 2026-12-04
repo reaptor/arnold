@@ -110,6 +110,7 @@ const ACTIVITY: Record<string, string> = {
   worktree_files: "Listing files",
   branch_checkout: "Checking out the branch",
   pull_request_checkout: "Checking out the pull request",
+  remove_worktree: "Removing the worktree",
   undo_file_edits: "Undoing edits",
   ignore_path: "Ignoring",
   untrack_path: "Untracking",
@@ -177,6 +178,33 @@ export function devTrace(message: string) {
 export const startupPath = () => invoke<string | null>("startup_path");
 
 export const openRepo = (path: string) => invoke<RepoInfo>("open_repo", { path });
+
+/** A checkout of the repository, as `git worktree list` has it. */
+export interface WorktreeEntry {
+  path: string;
+  /** The local branch checked out there; null when HEAD is detached. */
+  branch: string | null;
+  /** The commit checked out there; empty without commits. */
+  head: string;
+  /** The main checkout, which git cannot remove. */
+  main: boolean;
+  /** Locked (`git worktree lock`): not removed until unlocked. */
+  locked: boolean;
+  /** Its folder is gone; removing it only forgets it. */
+  missing: boolean;
+  /** Files with uncommitted changes there, new files included. */
+  changes: number;
+}
+
+/** What came of removing a worktree: removed, or not because of its uncommitted changes. */
+export type Removal = { kind: "removed" } | { kind: "changes"; files: number; untracked: number };
+
+/** Every checkout of the repository, the main one first. */
+export const listWorktrees = (root: string) => invoke<WorktreeEntry[]>("list_worktrees", { root });
+
+/** Removes a linked worktree; with uncommitted changes only with `force`, which throws them away. */
+export const removeWorktree = (root: string, path: string, force: boolean) =>
+  invoke<Removal>("remove_worktree", { root, path, force });
 
 /**
  * All of the changes of `head`, or with `range` only what those commits of

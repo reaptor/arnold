@@ -67,6 +67,8 @@ Without a folder they open the current one. Terminals that were open during the 
 
 A repository with uncommitted changes opens in *Commit*. Otherwise it opens on the branch checked out in its folder, against the base branch you picked last (or its default branch). Arnold puts the window back where it was. Every review (at startup, and on switching mode, branch or pull request) starts in *All files*, at the top with the first file selected; a pull request shows its overview first.
 
+**Worktrees:** when the repository has linked git worktrees (an agent's `.claude/worktrees/…`, Arnold's own `.arnold/worktrees/…`), the repository button lists them all under *Worktrees*: the branch checked out in each (or the commit, when detached), its folder, how many files it has uncommitted (●) and whether it is locked. Pick one to switch to it: it opens as the repository folder. The trash button (or `Delete`) removes a worktree with `git worktree remove` after asking: its folder is deleted, its branch and commits stay. One with uncommitted changes asks with a red button, since they go with it; one deleted by hand is only forgotten. The main checkout, the open folder, a locked worktree and one Arnold is working in (Commit mode's checkout, the compared branch's, the pull request's) are not removed.
+
 Arnold is light or dark as the operating system is set, in JetBrains' Islands look (the dark editor in Rider's own colors). The button at the right end of the status bar picks *Light* or *Dark* instead (or *System* again); the choice is remembered.
 
 ### The whole way: from an agent's work to a pull request
@@ -179,7 +181,7 @@ With *All changes* picked, type straight into the diff (the right side, or the f
 - A file from the explorer shows on its own; your first edit turns it into a diff against the merge-base, and undoing the edits turns it back.
 - The status bar counts the files with uncommitted edits. Click *Commit…* to go to *Commit* mode on that checkout; its *Review against* button brings you back.
 - Otherwise the status bar shows **Read-only**, and typing into the diff says why: a picked run of commits shows commits only, or the branch is not checked out: checking it out failed (*Try again* there) or you cancelled it over uncommitted changes (*Check out…* asks again).
-- Worktrees stay where they are when you pick another branch, so going back is quick. Arnold does not remove them; `git worktree remove` does. Git checks a branch out in one place at a time, so a branch that has a worktree is edited there, not in the opened folder; remove the worktree to check it out in the folder again.
+- Worktrees stay where they are when you pick another branch, so going back is quick. Arnold removes one only when you ask, in the repository menu (see [Worktrees](#getting-started)), or with `git worktree remove`. Git checks a branch out in one place at a time, so a branch that has a worktree is edited there, not in the opened folder; remove the worktree to check it out in the folder again.
 
 ### Checking out
 
@@ -252,7 +254,7 @@ Your own pull request is different: Arnold reviews it on its branch, in the open
 
 Open suggestions, your colleagues' or your own, have *Accept suggestion*, in the diff and in the overview. After asking, Arnold commits the suggested lines to the source branch on Azure DevOps, on top of the latest push you were shown (as Azure DevOps' own *Apply change* does; if the branch has moved on since, nothing is committed), and marks the discussion resolved. The new push then shows as any other does. The button is disabled, with the reason as its tooltip, while the pull request is not active or has a push newer than the one shown. Accepting needs a token with *Code → Read & write*.
 
-A checkout without edits follows new pushes by itself. If the pull request gets a new push while you have edits, the checkout keeps them on the earlier push (their lines no longer match it) and the diff turns read-only; *Read-only* in the status bar offers to throw them away and edit the latest push. Arnold does not remove worktrees.
+A checkout without edits follows new pushes by itself. If the pull request gets a new push while you have edits, the checkout keeps them on the earlier push (their lines no longer match it) and the diff turns read-only; *Read-only* in the status bar offers to throw them away and edit the latest push. Arnold removes a worktree only when you ask, in the repository menu.
 
 ### Notifications
 
@@ -387,6 +389,7 @@ Reviewing writes nothing to the repository's files until you edit. Edits you mak
 - to the remote, when you select *Push* or *Push & create PR* in *Commit*: the branch checked out, never forced, with its upstream set the first time;
 - from the remotes, when you select *Fetch* in a branch picker or *Pull* in *Commit*: every branch into the remote-tracking branches (deleted ones dropped), and local branches checked out nowhere that are only behind moved up to their remote; *Pull* also fast-forwards or merges the branch checked out;
 - to Azure DevOps, when you ask it to: new pull requests (linked to a work item if you give one), comments and suggestions, accepted suggestions (a commit on the pull request's source branch, and the discussion resolved), votes, and completing, abandoning, drafting or publishing a pull request;
+- when you remove a worktree from the repository menu, after asking: `git worktree remove` (with `--force` when it has uncommitted changes and you confirmed throwing them away), or `git worktree prune` for one whose folder is gone; its branch stays;
 - when you open a pull request: its source branch checked out (a local branch made at its latest push and tracking the remote's when there is none), in the opened folder or (as for a branch) in a registered git worktree, `.arnold/worktrees/<branch>`, holding your edits until you suggest or undo them, and moved up to a new push while it has none. Your own pull request is edited on that branch as when comparing a branch.
 
 Outside the repository, explaining code and suggesting improvements with AI send the code you ask about (for suggestions, also a few unchanged files beside the changed ones) to GitHub Copilot, keeps your GitHub sign-in in the system's credential store, and keeps the Copilot CLI and its state in Arnold's data folder.

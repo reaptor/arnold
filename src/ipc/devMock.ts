@@ -38,6 +38,8 @@ import type {
   Patch,
   ContextFile,
   PatchOf,
+  Removal,
+  WorktreeEntry,
 } from "./commands";
 
 interface FakeFile {
@@ -658,6 +660,36 @@ const repo: RepoInfo = {
   defaultBranch: "main",
   worktrees: [ROOT, "/src/shop-api-agent-work"],
 };
+
+/**
+ * `list_worktrees`: the checkouts the branches are in, and two more that only
+ * the repository menu shows: an agent's with uncommitted changes and a locked
+ * one. Removed ones are left out.
+ */
+const removedWorktrees = new Set<string>();
+const agentWorktrees: WorktreeEntry[] = [
+  { path: `${ROOT}/.claude/worktrees/agent-pricing`, branch: "agent/pricing", head: "9c1e5d7", main: false, locked: false, missing: false, changes: 3 },
+  { path: `${ROOT}/.claude/worktrees/agent-docs`, branch: null, head: "4b8f2a0", main: false, locked: true, missing: false, changes: 0 },
+];
+
+function listWorktrees(): WorktreeEntry[] {
+  const checkouts = repo.worktrees.map((path, index) => {
+    const on = repo.branches.find((branch) => !branch.isRemote && branch.worktreePath === path);
+    return { path, branch: on?.name ?? null, head: "7d3e9a1", main: index === 0, locked: false, missing: false, changes: 0 };
+  });
+  return [...checkouts, ...agentWorktrees].filter((entry) => !removedWorktrees.has(entry.path));
+}
+
+/** `remove_worktree`: refused with changes unless `force`; its branch stays. */
+function removeWorktree(path: string, force: boolean): Removal {
+  const entry = listWorktrees().find((candidate) => candidate.path === path);
+  if (!entry || entry.main || entry.locked) throw `git worktree remove failed: ${path} cannot be removed (dev mock)`;
+  if (entry.changes > 0 && !force) return { kind: "changes", files: entry.changes, untracked: 1 };
+  removedWorktrees.add(path);
+  for (const branch of repo.branches) if (branch.worktreePath === path) branch.worktreePath = null;
+  setTimeout(() => void emit("refs-changed"), 50);
+  return { kind: "removed" };
+}
 
 /** A branch of the mock whose last commit was made `hoursAgo`. */
 function branch(name: string, worktreePath: string | null, hoursAgo: number, lastAuthor: string): Branch {
@@ -2209,6 +2241,10 @@ export function install() {
           return { ...repo, root: args.path, branches: branchesWithSync() };
         case "list_branches":
           return branchesWithSync();
+        case "list_worktrees":
+          return listWorktrees();
+        case "remove_worktree":
+          return slowly(() => removeWorktree(args.path, (payload as { force: boolean }).force), 300);
         case "compare_branches": {
           const own = ownDiffOf(args.head);
           const list = own?.commits ?? commits;

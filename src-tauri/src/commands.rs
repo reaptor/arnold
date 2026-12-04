@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use arnold_git::{Branch, BranchCheckout, CheckedOut, CommitRange, Comparison, Placement, RepoInfo, Worktree};
+use arnold_git::{Branch, BranchCheckout, CheckedOut, CommitRange, Comparison, Placement, Removal, RepoInfo, Worktree, WorktreeEntry};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -196,6 +196,32 @@ pub async fn list_branches(root: String, state: State<'_, AppState>) -> Result<V
     let branches = arnold_git::list_branches(&root).await.map_err(text_error)?;
     state.allow_checkouts(&branches);
     Ok(branches)
+}
+
+/// Every checkout of the repository, the main one first, for the repository menu.
+#[tauri::command]
+pub async fn list_worktrees(root: String, state: State<'_, AppState>) -> Result<Vec<WorktreeEntry>, String> {
+    let root = state.checked_root(&root)?;
+    let worktrees = arnold_git::list_worktrees(&root).await.map_err(text_error)?;
+    for worktree in worktrees.iter().filter(|worktree| !worktree.missing) {
+        state.allow_root(&worktree.path);
+    }
+    Ok(worktrees)
+}
+
+/// Removes a linked worktree of the repository (never the main checkout or
+/// the opened folder). With uncommitted changes only with `force`, which
+/// throws them away; without, it says how many there are.
+#[tauri::command]
+pub async fn remove_worktree(root: String, path: String, force: bool, state: State<'_, AppState>) -> Result<Removal, String> {
+    let root = state.checked_root(&root)?;
+    // Resolved while the folder is still there.
+    let resolved = canonical(Path::new(&path)).ok();
+    let removal = arnold_git::remove_worktree(&root, Path::new(&path), force).await.map_err(text_error)?;
+    if let (Removal::Removed, Some(resolved)) = (&removal, resolved) {
+        state.roots.lock().unwrap().remove(&resolved);
+    }
+    Ok(removal)
 }
 
 /// Every file of `commit`, for the file explorer; with `checkout`, the files

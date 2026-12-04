@@ -3,6 +3,7 @@ import { AiPanel } from "./components/AiPanel";
 import { AllFilesView } from "./components/AllFilesView";
 import { WorkingFilesView } from "./components/WorkingFilesView";
 import { CheckoutDialog } from "./components/CheckoutDialog";
+import { RemoveWorktreeDialog } from "./components/RemoveWorktreeDialog";
 import { ProtectedBranchDialog, UnformattedDialog } from "./components/CommitPanel";
 import { checkoutQuestion } from "./state/checkoutChoice";
 import { EditStatus } from "./components/EditStatus";
@@ -30,6 +31,7 @@ import { licensesOpen } from "./state/licenses";
 import { ai, explainFromMenu, saveWidth as saveAiWidth, setWidth as setAiWidth, toggleOpen as toggleAi } from "./state/ai";
 import { startUpdateChecks } from "./state/updates";
 import { notifyQuestion, startNotifications } from "./state/prNotifications";
+import { removeQuestion } from "./state/worktrees";
 import { deletable, type FileAction, filesAction, lineAction, listOf, shownFile } from "./state/commitMode";
 import {
   addComment,
@@ -314,6 +316,9 @@ export function App() {
       </Show>
       <Show when={checkoutQuestion()}>
         <CheckoutDialog />
+      </Show>
+      <Show when={removeQuestion()}>
+        <RemoveWorktreeDialog />
       </Show>
       <Show when={state.languageSetup?.phase === "consent" && !checkoutQuestion()}>
         <TrustDialog />
