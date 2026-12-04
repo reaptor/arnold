@@ -8,6 +8,10 @@
 //! - `branch_checkout` / `branch_worktree`: a branch checked out nowhere;
 //! - `pull_request_checkout`: a pull request, on its source branch (never
 //!   detached).
+//!
+//! `list_worktrees` lists every checkout of the repository, and
+//! `remove_worktree` removes a linked one (`git worktree remove`), asking
+//! first when it has uncommitted changes.
 
 use std::path::{Path, PathBuf};
 
@@ -308,9 +312,142 @@ fn slug(name: &str) -> String {
     if slug.is_empty() { "branch".into() } else { slug.into() }
 }
 
+/// A checkout of the repository, as `git worktree list` has it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeEntry {
+    pub path: PathBuf,
+    /// The local branch checked out there; `None` when HEAD is detached.
+    pub branch: Option<String>,
+    /// The commit checked out there; empty in a repository without commits.
+    pub head: String,
+    /// The main checkout, which git cannot remove.
+    pub main: bool,
+    /// Locked (`git worktree lock`): not removed until it is unlocked.
+    pub locked: bool,
+    /// Its folder is gone (deleted by hand); removing it only forgets it.
+    pub missing: bool,
+    /// Files with uncommitted changes there, new files included.
+    pub changes: usize,
+}
+
+/// Every checkout of the repository at `root`, the main one first.
+pub async fn list_worktrees(root: &Path) -> Result<Vec<WorktreeEntry>> {
+    let out = run_text(root, &["worktree", "list", "--porcelain"]).await?;
+    let mut entries = parse_worktrees(&out);
+    for entry in &mut entries {
+        entry.missing = !tokio::fs::try_exists(&entry.path).await.unwrap_or(false);
+        if !entry.missing {
+            entry.changes = run_text(&entry.path, &["status", "--porcelain", "--untracked-files=normal"]).await?.lines().count();
+        }
+    }
+    Ok(entries)
+}
+
+fn parse_worktrees(porcelain: &str) -> Vec<WorktreeEntry> {
+    let mut entries: Vec<WorktreeEntry> = Vec::new();
+    let mut bare = false;
+    for line in porcelain.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            entries.push(WorktreeEntry {
+                path: PathBuf::from(path),
+                branch: None,
+                head: String::new(),
+                main: entries.is_empty(),
+                locked: false,
+                missing: false,
+                changes: 0,
+            });
+            continue;
+        }
+        let Some(entry) = entries.last_mut() else { continue };
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        match key {
+            "HEAD" => entry.head = value.to_string(),
+            "branch" => entry.branch = Some(value.strip_prefix("refs/heads/").unwrap_or(value).to_string()),
+            "locked" => entry.locked = true,
+            "bare" => bare = true,
+            _ => {}
+        }
+    }
+    // A bare repository's own entry has no files to show or open.
+    if bare {
+        entries.remove(0);
+    }
+    entries
+}
+
+/// What came of removing a worktree.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Removal {
+    Removed,
+    /// Nothing was removed: it has uncommitted changes, `files` of them,
+    /// `untracked` of those new files. Asked again with `force` to throw
+    /// them away with it.
+    Changes { files: usize, untracked: usize },
+}
+
+/// Removes the linked worktree at `path` (`git worktree remove`), never the
+/// main checkout, the opened folder `root` or a locked one. Its branch and
+/// commits stay. With uncommitted changes it is removed only with `force`,
+/// which throws them away. One whose folder is gone is forgotten.
+pub async fn remove_worktree(root: &Path, path: &Path, force: bool) -> Result<Removal> {
+    let same = |a: &Path, b: &Path| a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b);
+    let refuse = |why: &str| Err(GitError::Parse(format!("{}: {why}", path.display())));
+    let entries = list_worktrees(root).await?;
+    let Some(entry) = entries.iter().find(|entry| same(&entry.path, path)) else {
+        return refuse("not a worktree of this repository");
+    };
+    if entry.main {
+        return refuse("the main checkout cannot be removed");
+    }
+    if same(&entry.path, root) {
+        return refuse("the opened folder cannot be removed");
+    }
+    if entry.locked {
+        return refuse("the worktree is locked (git worktree unlock)");
+    }
+    if entry.missing {
+        run(root, &["worktree", "prune"]).await?;
+        return Ok(Removal::Removed);
+    }
+    if !force {
+        let status = run_text(&entry.path, &["status", "--porcelain", "--untracked-files=all"]).await?;
+        if !status.is_empty() {
+            let files = status.lines().count();
+            let untracked = status.lines().filter(|line| line.starts_with("??")).count();
+            return Ok(Removal::Changes { files, untracked });
+        }
+    }
+    let target = entry.path.to_string_lossy().into_owned();
+    let mut args = vec!["worktree", "remove"];
+    if force {
+        args.push("--force");
+    }
+    args.push(&target);
+    let out = run_raw(root, &args).await?;
+    if !out.success {
+        return Err(GitError::Failed { command: "worktree remove".into(), stderr: out.stderr });
+    }
+    Ok(Removal::Removed)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::slug;
+    use super::*;
+
+    #[test]
+    fn parses_worktree_list() {
+        let listed = "worktree /repo\nHEAD 1111\nbranch refs/heads/main\n\nworktree /repo/.arnold/worktrees/x\nHEAD 2222\ndetached\nlocked agent at work\n\n";
+        let entries = parse_worktrees(listed);
+        assert_eq!(entries.len(), 2);
+        assert_eq!((entries[0].main, entries[0].branch.as_deref(), entries[0].head.as_str()), (true, Some("main"), "1111"));
+        assert_eq!((entries[1].main, entries[1].branch.as_deref(), entries[1].locked), (false, None, true));
+        let bare = parse_worktrees("worktree /repo.git\nbare\n\nworktree /work\nHEAD 3333\nbranch refs/heads/feature/x\n");
+        assert_eq!(bare.len(), 1);
+        assert_eq!(bare[0].branch.as_deref(), Some("feature/x"));
+    }
 
     #[test]
     fn folder_names_are_safe() {

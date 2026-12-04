@@ -79,6 +79,8 @@ fn main() {
             commands::compare_branches,
             commands::branch_checkout,
             commands::pull_request_checkout,
+            commands::list_worktrees,
+            commands::remove_worktree,
             commands::list_files,
             commands::read_file_pair,
             commands::read_texts,

@@ -543,3 +543,42 @@ async fn edits_your_own_pull_request_on_its_checked_out_branch() {
     git(root, &["branch", "elsewhere", "main"]);
     assert_eq!(pull_request_checkout(root, 9, &main_tip, "elsewhere", None, false, Placement::Here).await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn lists_and_removes_worktrees() {
+    use arnold_git::{branch_worktree, list_worktrees, remove_worktree, Removal};
+    let dir = fixture();
+    let root = dir.path();
+    git(root, &["checkout", "--quiet", "main"]);
+    let made = branch_worktree(root, "feature").await.unwrap();
+    write(&made.path, "new.txt", "edited\n");
+    write(&made.path, "untracked.txt", "new\n");
+
+    let listed = list_worktrees(root).await.unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed[0].main && !listed[1].main);
+    assert_eq!(listed[0].branch.as_deref(), Some("main"));
+    assert_eq!((listed[1].branch.as_deref(), listed[1].changes), (Some("feature"), 2));
+
+    // Neither the main checkout nor the opened folder.
+    assert!(remove_worktree(root, root, true).await.is_err());
+    assert!(remove_worktree(&made.path, &made.path, true).await.is_err());
+
+    // Uncommitted changes: only with force.
+    let asked = remove_worktree(root, &made.path, false).await.unwrap();
+    assert_eq!(asked, Removal::Changes { files: 2, untracked: 1 });
+    assert!(made.path.exists());
+    assert_eq!(remove_worktree(root, &made.path, true).await.unwrap(), Removal::Removed);
+    assert!(!made.path.exists());
+    assert_eq!(list_worktrees(root).await.unwrap().len(), 1);
+    // The branch stays.
+    assert!(arnold_git::list_branches(root).await.unwrap().iter().any(|branch| branch.name == "feature"));
+
+    // Deleted by hand: forgotten.
+    let again = branch_worktree(root, "feature").await.unwrap();
+    std::fs::remove_dir_all(&again.path).unwrap();
+    let missing = list_worktrees(root).await.unwrap();
+    assert!(missing[1].missing);
+    assert_eq!(remove_worktree(root, &again.path, false).await.unwrap(), Removal::Removed);
+    assert_eq!(list_worktrees(root).await.unwrap().len(), 1);
+}
